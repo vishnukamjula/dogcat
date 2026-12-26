@@ -1,0 +1,56 @@
+name: Deploy dogcat to EC2
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up SSH
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_HOST_KEY: ${{ secrets.EC2_HOST_KEY }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          echo "$EC2_SSH_KEY" > ~/.ssh/dogcat_key
+          chmod 600 ~/.ssh/dogcat_key
+          echo "$EC2_HOST $EC2_HOST_KEY" > ~/.ssh/known_hosts
+
+      - name: Copy project files to EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          rsync -az --delete \
+            --exclude '.git' --exclude '.github' \
+            -e "ssh -i ~/.ssh/dogcat_key" \
+            ./ "$EC2_USER@$EC2_HOST:/home/$EC2_USER/dogcat/"
+
+      - name: Run deploy commands on EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          ssh -i ~/.ssh/dogcat_key "$EC2_USER@$EC2_HOST" << 'EOF'
+            set -e
+            cd ~/dogcat
+            # Replace with your project's own commands, for example:
+            # pip install -r requirements.txt
+            # sudo systemctl restart dogcat
+            echo "dogcat deployed"
+          EOF
+
+      - name: Clean up key
+        if: always()
+        run: rm -f ~/.ssh/dogcat_key
